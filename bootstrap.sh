@@ -17,16 +17,23 @@ case "$(uname -m)" in
   aarch64) ARCH=arm64 ;; x86_64) ARCH=amd64 ;; armv7*|armv8l) ARCH=armhf ;;
   *) die "unsupported CPU: $(uname -m)" ;;
 esac
+# Stock Android (Pixel) has no curl; fall back to busybox wget. Its TLS doesn't validate certificates,
+# so the image checksum is checked again with Debian's curl once it is installed (step 3).
+if command -v curl >/dev/null 2>&1; then
+  get() { curl -fsSL "$1"; }; getfile() { curl -fL --progress-bar -o "$2" "$1"; }; RECHECK=0
+else
+  get() { "$BB" wget -qO- "$1" 2>/dev/null; }; getfile() { "$BB" wget -O "$2" "$1"; }; RECHECK=1
+fi
 
 # 1. Root filesystem: the LXC project's official Debian image (built with distrobuilder)
 BASE=https://images.linuxcontainers.org/images/debian/$DEB_RELEASE/$ARCH/default
 say "Looking up the newest Debian $DEB_RELEASE $ARCH image"
-BUILD=$(curl -fsSL "$BASE/" | grep -oE '[0-9]{8}_[0-9]{2}:[0-9]{2}' | sort -u | tail -1)
+BUILD=$(get "$BASE/" | grep -oE '[0-9]{8}_[0-9]{2}:[0-9]{2}' | sort -u | tail -1)
 [ -n "$BUILD" ] || die "could not list $BASE"
 TAR=$D.rootfs.tar.xz
 say "Downloading build $BUILD (about 90 MB)"
-curl -fL --progress-bar -o "$TAR" "$BASE/$BUILD/rootfs.tar.xz" || die "download failed"
-SUM=$(curl -fsSL "$BASE/$BUILD/SHA256SUMS" | awk '$2=="rootfs.tar.xz"{print $1}')
+getfile "$BASE/$BUILD/rootfs.tar.xz" "$TAR" || die "download failed"
+SUM=$(get "$BASE/$BUILD/SHA256SUMS" | awk '$2=="rootfs.tar.xz"{print $1}')
 [ -n "$SUM" ] && [ "$(sha256sum "$TAR" | cut -d' ' -f1)" = "$SUM" ] || { rm -f "$TAR"; die "checksum mismatch"; }
 say "Checksum OK, unpacking to $D"
 mkdir -p "$D"
@@ -55,6 +62,11 @@ run() { chroot "$D" /usr/bin/env -i HOME=/root TERM=dumb LANG=C.UTF-8 DEBIAN_FRO
   PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /bin/bash -lc "$1"; }
 say "Installing packages: $DEB_PACKAGES"
 run "apt-get update -q && apt-get install -y -q $DEB_PACKAGES" || die "apt failed"
+if [ "$RECHECK" = 1 ]; then
+  say "Re-checking the image checksum over validated TLS"
+  SUM2=$(run "curl -fsSL '$BASE/$BUILD/SHA256SUMS'" | awk '$2=="rootfs.tar.xz"{print $1}')
+  [ "$SUM2" = "$SUM" ] || die "checksum from a validated connection does not match ($SUM2): do not use $D, delete it after a reboot"
+fi
 if [ "$INSTALL_CLAUDE" = 1 ]; then
   say "Installing Claude Code (native installer)"
   run "curl -fsSL https://claude.ai/install.sh | bash" || die "Claude Code install failed"
