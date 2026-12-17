@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.1
+
+### What's new
+- **Works without curl.** Stock Android on some phones (Pixel) has no `curl`, so `deb-bootstrap` failed at the first download. It now falls back to busybox `wget`.
+- **Checksum checked twice on that path.** Busybox `wget` doesn't validate TLS certificates, so once Debian's own `curl` is installed, `deb-bootstrap` downloads the image checksum again over a validated connection and stops if it doesn't match.
+- **Update checks.** Root managers can now tell you when a new version is out.
+- **License.** Now GPLv3.
+
+### Upgrading
+Install this zip from your root manager and reboot. Your root filesystem at `/data/local/debian` and your `config.sh` are kept.
+
 ## v1.0
 
 ### What it does
