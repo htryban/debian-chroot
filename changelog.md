@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2
+
+### What's new
+- **New icon.** Shown on the module's action shortcut and in the README.
+
+No changes to how the module works.
+
+### Upgrading
+Install this zip from your root manager and reboot. Your root filesystem at `/data/local/debian` and your `config.sh` are kept.
+
 ## v1.1
 
 ### What's new

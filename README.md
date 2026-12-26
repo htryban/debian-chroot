@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="128" alt="Debian Chroot icon">
+
 # Debian Chroot
 
 A small Magisk / KernelSU / KernelSU-Next module that gives a rooted Android phone a full Debian userland and lets you run [Claude Code](https://docs.anthropic.com/en/docs/claude-code) in it from any terminal app. Type `deb` for a Debian shell, or `claude` to start Claude Code straight away.
@@ -115,8 +117,8 @@ Debian Chroot is free software: you can redistribute it and/or modify it under t
 must share its full source under the same license. Versions before this license change (commit
 `19dfeed` and earlier) were released under the MIT License.
 
-### Name
+### Name and icon
 
-The license covers the code, not the Debian Chroot name or its module ID. Use them only to refer
-to this module or in unmodified builds of it. If you publish a modified version, give it a
-different name and module ID so it isn't mistaken for this one.
+The license covers the code, not the Debian Chroot name, its icon or its module ID. Use them only
+to refer to this module or in unmodified builds of it. If you publish a modified version, give it
+a different name, icon and module ID so it isn't mistaken for this one.
