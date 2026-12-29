@@ -2,9 +2,10 @@
 
 If Claude is already running in ReTerminal, that session is opened instead of starting another,
 unless the first argument is "new" (start another one in its own ReTerminal session) or "resume"
-(the same, but continue the latest conversation that isn't open already). "exit" closes every session.
+(the same, but continue the latest conversation that isn't open already). "exit" closes every session,
+and ReTerminal too unless something else is still running in it.
 Runs as root inside the Debian chroot. Log: /root/.cache/claude-launcher.log
-Testing: DRY=1 opens nothing and stays in the foreground; RK_PID=<pid> stands in for ReTerminal;
+Testing: DRY=1 opens and closes nothing and stays in the foreground; RK_PID=<pid> stands in for ReTerminal;
 KEEP=<pid> is spared by "exit".
 """
 import fcntl, glob, json, os, re, shlex, signal, subprocess, sys, termios, time
@@ -192,25 +193,66 @@ def open_in_app(sid):
                     "-p", "com.anthropic.claude"))
 
 
+def busy_in_terminal(root):
+    """Name of something in the terminal other than shells waiting at a prompt, or None."""
+    below = {}
+    for p in map(int, filter(str.isdigit, os.listdir("/proc"))):
+        s = stat(p)
+        if s and s[0] != "Z" and p != root and inside(p, root):
+            below[p] = s
+    parents = {int(s[1]) for s in below.values()}
+    for p, s in below.items():
+        try:
+            with open(f"/proc/{p}/comm") as f:
+                name = f.read().strip()
+            with open(f"/proc/{p}/cmdline") as f:
+                args = f.read().rstrip("\0 ").split("\0")[1:]
+        except OSError:
+            continue  # just exited
+        if name not in SHELLS:
+            return name
+        # The innermost shell must be in the foreground and not running a script.
+        if p not in parents and (s[2] != s[5] or any(not re.fullmatch(r"-[li]+", a) for a in args)):
+            return name
+    return None
+
+
+def close_terminal():
+    """Close ReTerminal if only idle prompts are left. Returns what to tell the user about it."""
+    root = terminal_pid()
+    if not root:
+        return ""
+    # A shell needs a moment to get back to its prompt after Claude exits.
+    if not wait_for(lambda: not busy_in_terminal(root), 3):
+        busy = busy_in_terminal(root)
+        if busy:
+            return f"ReTerminal left open: {busy} is still running"
+    if not DRY:
+        android("am", "force-stop", "--user", "0", TERMINAL)
+        if not wait_for(lambda: not terminal_pid(), 5):
+            return "ReTerminal didn't close"
+    return "ReTerminal closed"
+
+
 def exit_all():
     """Close every interactive session as if by its own exit. The app shows the last line printed."""
     def open_now():
         return {d["pid"] for d in sessions() if str(d["pid"]) != os.environ.get("KEEP")}
 
     pids = open_now()
-    for pid in pids:
+    for pid in [] if DRY else pids:
         try:
             os.kill(pid, signal.SIGTERM)
         except ProcessLookupError:
             pass
-    wait_for(lambda: not pids & open_now(), 15)
-    left = len(pids & open_now())
+    left = 0 if DRY or wait_for(lambda: not pids & open_now(), 15) else len(pids & open_now())
     if left:
-        print(f"{left} of {len(pids)} Claude sessions didn't close")
-    elif pids:
-        print("Closed 1 Claude session" if len(pids) == 1 else f"Closed {len(pids)} Claude sessions")
+        return print(f"{left} of {len(pids)} Claude sessions didn't close")
+    if pids:
+        done = "Closed 1 Claude session" if len(pids) == 1 else f"Closed {len(pids)} Claude sessions"
     else:
-        print("No Claude sessions are running")
+        done = "No Claude sessions were running"
+    print(". ".join(filter(None, (done, close_terminal()))))
 
 
 def main():
