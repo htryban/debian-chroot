@@ -1,0 +1,211 @@
+"""Start Claude Code in ReTerminal and open its Remote Control session in the Claude app.
+
+If Claude is already running in ReTerminal, that session is opened instead of starting another,
+unless the first argument is "new": then a second one starts in a new ReTerminal session.
+Runs as root inside the Debian chroot. Log: /root/.cache/claude-launcher.log
+Testing: DRY=1 opens nothing and stays in the foreground; RK_PID=<pid> stands in for ReTerminal.
+"""
+import fcntl, glob, json, os, re, shlex, subprocess, sys, termios, time
+
+DRY = os.environ.get("DRY") == "1"
+NEW = "new" in sys.argv[1:]
+TERMINAL = "com.rk.terminal"
+SHELLS = {"sh", "bash", "mksh"}
+
+
+def log(*a):
+    print(time.strftime("%F %T"), *a, flush=True)
+
+
+def android(*args):
+    return subprocess.run(["android", shlex.join(args)], stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def fail(msg):
+    log("FAILED:", msg)
+    if not DRY:
+        android("cmd", "notification", "post", "-t", "Claude Session", "claude-launcher", msg)
+    sys.exit(1)
+
+
+def stat(pid):
+    """/proc/<pid>/stat fields from 'state' on: [1]=ppid [4]=tty [5]=foreground pgid [19]=start."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rpartition(")")[2].split()
+    except OSError:
+        return None
+
+
+def terminal_pid():
+    if os.environ.get("RK_PID"):
+        return int(os.environ["RK_PID"])
+    out = android("pidof", TERMINAL).split()
+    return int(out[0]) if out else None
+
+
+def inside(pid, root):
+    while pid and pid > 1:
+        if pid == root:
+            return True
+        s = stat(pid)
+        pid = int(s[1]) if s else 0
+    return False
+
+
+def sessions(root):
+    """Live interactive Claude sessions running under the terminal, newest first."""
+    found = []
+    for path in glob.glob("/root/.claude/sessions/*.json"):
+        try:
+            with open(path) as f:
+                d = json.load(f)
+            s = stat(d["pid"])
+        except (OSError, ValueError, KeyError):
+            continue
+        # Comparing start times rules out stale files whose pid was reused.
+        if s and s[19] == str(d.get("procStart")) and d.get("kind") == "interactive" \
+                and inside(d["pid"], root):
+            found.append(d)
+    return sorted(found, key=lambda d: d.get("startedAt", 0), reverse=True)
+
+
+def idle_tty(root):
+    """The pty of a shell under the terminal that is sitting at its prompt."""
+    for p in filter(str.isdigit, os.listdir("/proc")):
+        s = stat(p)
+        if not s or int(s[4]) == 0 or s[5] != p or not inside(int(p), root):
+            continue
+        try:
+            with open(f"/proc/{p}/comm") as f:
+                if f.read().strip() in SHELLS:
+                    return "/dev/pts/%d" % os.minor(int(s[4]))
+        except OSError:
+            pass
+    return None
+
+
+def type_into(tty, text):
+    fd = os.open(tty, os.O_RDWR | os.O_NOCTTY)
+    try:
+        for b in text.encode():
+            fcntl.ioctl(fd, termios.TIOCSTI, bytes([b]))
+    finally:
+        os.close(fd)
+
+
+def wait_for(fn, seconds, step=0.3):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        r = fn()
+        if r:
+            return r
+        time.sleep(step)
+    return None
+
+
+def show_terminal():
+    if not DRY:
+        android("am", "start", "-a", "android.intent.action.MAIN", "-c",
+                "android.intent.category.LAUNCHER", "-n",
+                TERMINAL + "/.ui.activities.terminal.MainActivity")
+
+
+def terminal_windows():
+    """Visible ReTerminal windows, topmost first: (is_dialog, left, top, right, bottom)."""
+    found = []
+    for block in re.split(r"\n  Window #", android("dumpsys", "window", "windows"))[1:]:
+        if TERMINAL + "/" not in block.split("\n", 1)[0] or "mViewVisibility=0x0 " not in block:
+            continue
+        ty = re.search(r" ty=(\w+)", block)
+        frame = re.search(r" frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", block)
+        if ty and frame and ty[1] in ("APPLICATION", "BASE_APPLICATION"):
+            found.append((ty[1] == "APPLICATION", *map(int, frame.groups())))
+    return found
+
+
+def add_terminal_session():
+    """Press ReTerminal's + button, then "Android". ReTerminal 1.2.0 has no other way in."""
+    def dialog():
+        return next((w for w in terminal_windows() if w[0]), None)
+
+    def steady_dialog():  # it may still be moving, e.g. while the keyboard closes
+        first = dialog()
+        time.sleep(0.2)
+        return first if first and first == dialog() else None
+
+    density = int(re.findall(r"density: (\d+)", android("wm", "density"))[-1]) / 160
+    bar = re.search(r"type=statusBars frame=\[\d+,\d+\]\[\d+,(\d+)\]", android("dumpsys", "window"))
+    for _ in range(2):  # the first tap only closes the side drawer if that was open
+        main_window = wait_for(lambda: next((w for w in terminal_windows() if not w[0]), None), 5)
+        if not main_window:
+            return False
+        _, _, top, right, _ = main_window
+        y = max(top, int(bar[1]) if bar else 0) + 32 * density  # middle of the 64dp toolbar
+        android("input", "tap", str(round(right - 28 * density)), str(round(y)))
+        box = wait_for(steady_dialog, 3, 0.1)
+        if box:
+            _, left, top, right, bottom = box
+            log("adding a ReTerminal session")
+            # Two equal rows, Alpine above Android
+            android("input", "tap", str((left + right) // 2), str(round(bottom - (bottom - top) / 4)))
+            return True
+    return False
+
+
+def open_in_app(sid):
+    if not re.fullmatch(r"(session|cse)_[A-Za-z0-9]+", sid):
+        fail("Unexpected session ID")
+    url = "https://claude.ai/code/" + sid
+    log("opening", url)
+    if not DRY:
+        log(android("am", "start", "-a", "android.intent.action.VIEW", "-d", url,
+                    "-p", "com.anthropic.claude"))
+
+
+def main():
+    root = terminal_pid()
+    running = sessions(root) if root else []
+    for d in [] if NEW else running:
+        if d.get("bridgeSessionId"):
+            log("already running, pid", d["pid"])
+            return open_in_app(d["bridgeSessionId"])
+    before = {d["pid"] for d in running}
+    show_terminal()
+    if running and not NEW:
+        fail("Claude is running without Remote Control. Type /remote-control in the terminal.")
+
+    root = wait_for(terminal_pid, 20) or fail("ReTerminal didn't open.")
+    tty = wait_for(lambda: idle_tty(root), 2 if running else 20)
+    if not tty and not DRY and add_terminal_session():
+        tty = wait_for(lambda: idle_tty(root), 15)
+    if not tty:
+        fail("Couldn't open a new session in ReTerminal.")
+    time.sleep(1)  # let a new shell finish drawing its prompt
+    log("typing into", tty)
+    type_into(tty, "\x15claude\r")  # Ctrl-U clears anything half typed
+
+    def bridged():
+        return next((d["bridgeSessionId"] for d in sessions(root)
+                     if d.get("bridgeSessionId") and d["pid"] not in before), None)
+
+    sid = wait_for(bridged, 90) or fail("Claude started, but its remote session didn't connect.")
+    time.sleep(1)
+    open_in_app(sid)
+
+
+if not DRY:
+    if os.fork():
+        os._exit(0)  # the app waits only for this; the rest carries on by itself
+    os.setsid()
+    os.makedirs("/root/.cache", exist_ok=True)
+    null = os.open("/dev/null", os.O_RDONLY)
+    out = os.open("/root/.cache/claude-launcher.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.dup2(null, 0), os.dup2(out, 1), os.dup2(out, 2)
+lock = open("/tmp/claude-launcher.lock", "w")
+try:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError:
+    sys.exit(0)  # a second tap while the first is still working
+main()

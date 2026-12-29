@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_session"
+        android:icon="@drawable/ic_new"
+        android:shortcutShortLabel="@string/new_short"
+        android:shortcutLongLabel="@string/new_long">
+        <intent
+            android:action="com.trydent.claudelauncher.NEW_SESSION"
+            android:targetPackage="com.trydent.claudelauncher"
+            android:targetClass="com.trydent.claudelauncher.LaunchActivity" />
+    </shortcut>
+</shortcuts>

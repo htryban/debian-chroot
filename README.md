@@ -89,6 +89,17 @@ These steps are what make Claude Code behave inside the chroot. `deb-bootstrap` 
 
 Changes apply the next time you run `deb` or `claude`.
 
+## Claude Session app (optional)
+
+[`launcher/`](launcher) is a small app with one icon, **Claude Session**, that starts Claude without typing anything:
+
+- **Tap**: opens the Claude session already running in ReTerminal in the Claude app, or starts one if there is none. It works right after a reboot too, because it mounts the chroot itself.
+- **Hold, then New session**: starts another Claude next to the ones already running, in its own ReTerminal session.
+
+It needs this module, [ReTerminal](https://github.com/RohitKushvaha01/ReTerminal), the Claude app, root granted to both ReTerminal and Claude Session, and `"remoteControlAtStartup": true` in `/root/.claude/settings.json`.
+
+**New session** is tested with ReTerminal 1.2.0 only. That version has no way for other apps to add a session, so the app presses ReTerminal's **+** and then **Android** for you, and its toolbar has to be visible. If something goes wrong you get a notification, and the log is in `/root/.cache/claude-launcher.log`.
+
 ## Limitations
 
 - **This is a chroot, not a container.** Everything runs as root with full access to the phone. That is the point, but it means Claude can break things, so keep the `CLAUDE.md` guard rails.
@@ -105,8 +116,11 @@ Replacing the earlier `debshell` module: install this zip over it. The installer
 ## Build
 
 ```sh
-./build.sh
+./build.sh            # the module zip
+./launcher/build.sh   # the Claude Session app (needs a JDK and the Android SDK)
 ```
+
+The app is signed with a key kept out of this repository. If you have none, the build makes one.
 
 ## License
 

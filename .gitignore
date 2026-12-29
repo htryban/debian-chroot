@@ -1,2 +1,8 @@
 *.zip
 .DS_Store
+launcher/build/
+*.apk
+*.idsig
+*.keystore
+keystore.properties
+__pycache__/
