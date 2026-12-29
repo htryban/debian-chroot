@@ -10,4 +10,14 @@
             android:targetPackage="com.trydent.claudelauncher"
             android:targetClass="com.trydent.claudelauncher.LaunchActivity" />
     </shortcut>
+    <shortcut
+        android:shortcutId="resume_latest"
+        android:icon="@drawable/ic_resume"
+        android:shortcutShortLabel="@string/resume_short"
+        android:shortcutLongLabel="@string/resume_long">
+        <intent
+            android:action="com.trydent.claudelauncher.RESUME_LATEST"
+            android:targetPackage="com.trydent.claudelauncher"
+            android:targetClass="com.trydent.claudelauncher.LaunchActivity" />
+    </shortcut>
 </shortcuts>

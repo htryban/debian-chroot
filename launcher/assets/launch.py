@@ -1,14 +1,15 @@
 """Start Claude Code in ReTerminal and open its Remote Control session in the Claude app.
 
 If Claude is already running in ReTerminal, that session is opened instead of starting another,
-unless the first argument is "new": then a second one starts in a new ReTerminal session.
+unless the first argument is "new" (start another one in its own ReTerminal session) or "resume"
+(the same, but continue the latest conversation that isn't open already).
 Runs as root inside the Debian chroot. Log: /root/.cache/claude-launcher.log
 Testing: DRY=1 opens nothing and stays in the foreground; RK_PID=<pid> stands in for ReTerminal.
 """
 import fcntl, glob, json, os, re, shlex, subprocess, sys, termios, time
 
 DRY = os.environ.get("DRY") == "1"
-NEW = "new" in sys.argv[1:]
+MODE = sys.argv[1] if len(sys.argv) > 1 else "open"
 TERMINAL = "com.rk.terminal"
 SHELLS = {"sh", "bash", "mksh"}
 
@@ -54,8 +55,8 @@ def inside(pid, root):
     return False
 
 
-def sessions(root):
-    """Live interactive Claude sessions running under the terminal, newest first."""
+def sessions(root=None):
+    """Live interactive Claude sessions, newest first; only those under the terminal if root is given."""
     found = []
     for path in glob.glob("/root/.claude/sessions/*.json"):
         try:
@@ -66,9 +67,35 @@ def sessions(root):
             continue
         # Comparing start times rules out stale files whose pid was reused.
         if s and s[19] == str(d.get("procStart")) and d.get("kind") == "interactive" \
-                and inside(d["pid"], root):
+                and (root is None or inside(d["pid"], root)):
             found.append(d)
     return sorted(found, key=lambda d: d.get("startedAt", 0), reverse=True)
+
+
+def resume_command():
+    """Command that continues the newest conversation that isn't open now, or None."""
+    # Conversations belong to a folder: use the one a login shell, and so `claude`, starts in.
+    home = subprocess.run(["bash", "-lic", "pwd -P"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, text=True, start_new_session=True).stdout.split("\n")[-2]
+    live = {d.get("sessionId") for d in sessions()}
+    folder = "/root/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", home)
+    for path in sorted(glob.glob(folder + "/*.jsonl"), key=os.path.getmtime, reverse=True):
+        sid = os.path.basename(path)[:-len(".jsonl")]
+        if sid in live or not re.fullmatch(r"[0-9a-f-]{36}", sid):
+            continue
+        typed = prompted = False  # skip scripted runs and conversations without any prompt
+        with open(path) as f:
+            for line in f:
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                typed = typed or d.get("entrypoint") == "cli"
+                prompted = prompted or d.get("type") == "last-prompt"
+                if typed and prompted:
+                    # An idle prompt may be in another folder. In Android's own shell cd fails, harmlessly.
+                    return f"cd {shlex.quote(home)} 2>/dev/null; claude --resume {sid}"
+    return None
 
 
 def idle_tty(root):
@@ -165,15 +192,18 @@ def open_in_app(sid):
 
 
 def main():
+    command = "claude"
+    if MODE == "resume":
+        command = resume_command() or fail("There is no earlier conversation to resume.")
     root = terminal_pid()
     running = sessions(root) if root else []
-    for d in [] if NEW else running:
+    for d in running if MODE == "open" else []:
         if d.get("bridgeSessionId"):
             log("already running, pid", d["pid"])
             return open_in_app(d["bridgeSessionId"])
     before = {d["pid"] for d in running}
     show_terminal()
-    if running and not NEW:
+    if running and MODE == "open":
         fail("Claude is running without Remote Control. Type /remote-control in the terminal.")
 
     root = wait_for(terminal_pid, 20) or fail("ReTerminal didn't open.")
@@ -183,8 +213,8 @@ def main():
     if not tty:
         fail("Couldn't open a new session in ReTerminal.")
     time.sleep(1)  # let a new shell finish drawing its prompt
-    log("typing into", tty)
-    type_into(tty, "\x15claude\r")  # Ctrl-U clears anything half typed
+    log("typing into", tty, command)
+    type_into(tty, f"\x15{command}\r")  # Ctrl-U clears anything half typed
 
     def bridged():
         return next((d["bridgeSessionId"] for d in sessions(root)

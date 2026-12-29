@@ -15,12 +15,18 @@ public class LaunchActivity extends Activity {
             + "M=/data/adb/modules/debian-chroot; . $M/config.sh; . $M/lib.sh; mount_all $DEB_ROOT;"
             + " exec chroot $DEB_ROOT /usr/bin/env -i HOME=/root LANG=C.UTF-8"
             + " PATH=/root/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin python3 - %s'";
-    private static final String ACTION_NEW = "com.trydent.claudelauncher.NEW_SESSION";
+
+    /** What to do, from the tapped icon or shortcut (res/xml/shortcuts.xml). */
+    private static String mode(String action) {
+        if ("com.trydent.claudelauncher.NEW_SESSION".equals(action)) return "new";
+        if ("com.trydent.claudelauncher.RESUME_LATEST".equals(action)) return "resume";
+        return "open";
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        String cmd = String.format(CMD, ACTION_NEW.equals(getIntent().getAction()) ? "new" : "open");
+        String cmd = String.format(CMD, mode(getIntent().getAction()));
         new Thread(() -> {
             boolean ok;
             try {

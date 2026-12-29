@@ -2,4 +2,6 @@
 <resources>
     <string name="new_short">New session</string>
     <string name="new_long">Start another session</string>
+    <string name="resume_short">Resume latest</string>
+    <string name="resume_long">Resume latest conversation</string>
 </resources>
