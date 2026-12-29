@@ -20,4 +20,14 @@
             android:targetPackage="com.trydent.claudelauncher"
             android:targetClass="com.trydent.claudelauncher.LaunchActivity" />
     </shortcut>
+    <shortcut
+        android:shortcutId="exit_all"
+        android:icon="@drawable/ic_exit"
+        android:shortcutShortLabel="@string/exit_short"
+        android:shortcutLongLabel="@string/exit_long">
+        <intent
+            android:action="com.trydent.claudelauncher.EXIT_ALL"
+            android:targetPackage="com.trydent.claudelauncher"
+            android:targetClass="com.trydent.claudelauncher.LaunchActivity" />
+    </shortcut>
 </shortcuts>

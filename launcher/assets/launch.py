@@ -2,11 +2,12 @@
 
 If Claude is already running in ReTerminal, that session is opened instead of starting another,
 unless the first argument is "new" (start another one in its own ReTerminal session) or "resume"
-(the same, but continue the latest conversation that isn't open already).
+(the same, but continue the latest conversation that isn't open already). "exit" closes every session.
 Runs as root inside the Debian chroot. Log: /root/.cache/claude-launcher.log
-Testing: DRY=1 opens nothing and stays in the foreground; RK_PID=<pid> stands in for ReTerminal.
+Testing: DRY=1 opens nothing and stays in the foreground; RK_PID=<pid> stands in for ReTerminal;
+KEEP=<pid> is spared by "exit".
 """
-import fcntl, glob, json, os, re, shlex, subprocess, sys, termios, time
+import fcntl, glob, json, os, re, shlex, signal, subprocess, sys, termios, time
 
 DRY = os.environ.get("DRY") == "1"
 MODE = sys.argv[1] if len(sys.argv) > 1 else "open"
@@ -191,6 +192,27 @@ def open_in_app(sid):
                     "-p", "com.anthropic.claude"))
 
 
+def exit_all():
+    """Close every interactive session as if by its own exit. The app shows the last line printed."""
+    def open_now():
+        return {d["pid"] for d in sessions() if str(d["pid"]) != os.environ.get("KEEP")}
+
+    pids = open_now()
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    wait_for(lambda: not pids & open_now(), 15)
+    left = len(pids & open_now())
+    if left:
+        print(f"{left} of {len(pids)} Claude sessions didn't close")
+    elif pids:
+        print("Closed 1 Claude session" if len(pids) == 1 else f"Closed {len(pids)} Claude sessions")
+    else:
+        print("No Claude sessions are running")
+
+
 def main():
     command = "claude"
     if MODE == "resume":
@@ -225,6 +247,9 @@ def main():
     open_in_app(sid)
 
 
+if MODE == "exit":
+    exit_all()
+    sys.exit()
 if not DRY:
     if os.fork():
         os._exit(0)  # the app waits only for this; the rest carries on by itself

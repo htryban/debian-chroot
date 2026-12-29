@@ -96,10 +96,11 @@ Changes apply the next time you run `deb` or `claude`.
 - **Tap**: opens the Claude session already running in ReTerminal in the Claude app, or starts one if there is none. It works right after a reboot too, because it mounts the chroot itself.
 - **Hold, then New session**: starts another Claude next to the ones already running, in its own ReTerminal session.
 - **Hold, then Resume latest**: the same, but continues your most recent conversation that isn't open already.
+- **Hold, then Exit all**: closes every running Claude session straight away, including any that are working. You can resume the conversations later. ReTerminal itself stays open.
 
 It needs this module, [ReTerminal](https://github.com/RohitKushvaha01/ReTerminal), the Claude app, root granted to both ReTerminal and Claude Session, and `"remoteControlAtStartup": true` in `/root/.claude/settings.json`.
 
-The two hold actions are tested with ReTerminal 1.2.0 only. That version has no way for other apps to add a session, so the app presses ReTerminal's **+** and then **Android** for you, and its toolbar has to be visible. If something goes wrong you get a notification, and the log is in `/root/.cache/claude-launcher.log`.
+**New session** and **Resume latest** are tested with ReTerminal 1.2.0 only. That version has no way for other apps to add a session, so the app presses ReTerminal's **+** and then **Android** for you, and its toolbar has to be visible. If something goes wrong you get a notification, and the log is in `/root/.cache/claude-launcher.log`.
 
 ## Limitations
 
