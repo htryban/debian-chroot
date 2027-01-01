@@ -4,6 +4,8 @@
 
 A small Magisk / KernelSU / KernelSU-Next module that gives a rooted Android phone a full Debian userland and lets you run [Claude Code](https://docs.anthropic.com/en/docs/claude-code) in it from any terminal app. Type `deb` for a Debian shell, or `claude` to start Claude Code straight away.
 
+**No root?** [Debian Lite](lite/README.md) runs Claude Code in Debian through Termux on an unrooted phone. It is a separate download with its own instructions, and can do less.
+
 ## Why
 
 Claude Code needs a normal Linux userland: glibc, bash, git, curl and a package manager. Android has none of that, and Termux-style environments differ enough to cause trouble. A Debian chroot on the phone gives you the real thing, while still running on the phone itself with root, so Claude can inspect and change the device it is running on.
@@ -122,6 +124,7 @@ Replacing the earlier `debshell` module: install this zip over it. The installer
 ```sh
 ./build.sh            # the module zip
 ./launcher/build.sh   # the Claude Session app (needs a JDK and the Android SDK)
+./lite/build.sh       # the Debian Lite script (no root)
 ```
 
 The app is signed with a key kept out of this repository. If you have none, the build makes one.

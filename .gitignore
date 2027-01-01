@@ -6,3 +6,4 @@ launcher/build/
 *.keystore
 keystore.properties
 __pycache__/
+lite/build/
